@@ -6086,10 +6086,26 @@ class FigurineProPlugin(Star):
             yield event.chain_result([Plain(self._build_active_task_reply(active_task))])
             return
 
+        uid = norm_id(event.get_sender_id())
+        gid = norm_id(event.get_group_id())
+
         # 1. 提取当前消息的图片 URL（包括引用消息中的图片）
         msg_info = self._extract_message_info(event)
         current_urls = msg_info.get("image_urls", [])
         max_images = self.conf.get("batch_max_images", 10)
+
+        # 1.5 提取当前消息的 PDF（转化为图片）
+        current_pdf_bytes_list = await self.img_mgr.extract_pdfs_from_event(event)
+        pdf_extracted_urls = []
+        for pdf_bytes in current_pdf_bytes_list:
+            try:
+                extracted_images = self.img_mgr.pdf_to_images(pdf_bytes)
+                import base64
+                for img in extracted_images:
+                    b64 = base64.b64encode(img).decode()
+                    pdf_extracted_urls.append(f"base64://{b64}")
+            except Exception as e:
+                logger.error(f"Failed to extract images from PDF: {e}")
 
         # 2. 获取上下文中的图片
         session_id = event.unified_msg_origin
@@ -6101,7 +6117,7 @@ class FigurineProPlugin(Star):
         )
         cached_image_sources = await self._get_recent_generated_image_sources(session_id, max_images=max_images)
 
-        if not image_sources and not current_urls and not cached_image_sources:
+        if not image_sources and not current_urls and not pdf_extracted_urls and not cached_image_sources:
             yield event.chain_result([Plain("上下文里没找到图片，先发点图再来批量处理吧~")])
             return
 
